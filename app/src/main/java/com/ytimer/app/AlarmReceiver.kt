@@ -16,18 +16,21 @@ class AlarmReceiver : BroadcastReceiver() {
             Scheduler.scheduleNext(c)
             return
         }
-        c.lastFiredHour = Scheduler.hourKey(Calendar.getInstance())
+        val slot = c.nextSlot
+        c.setLastFired(slot, Scheduler.hourKey(Calendar.getInstance()))
+        c.pendingSlot = slot
         c.pendingFire = System.currentTimeMillis()
         Scheduler.scheduleNext(c)
-        launch(c)
+        launch(c, slot)
     }
 
     companion object {
         const val CHANNEL = "play"
         const val NOTIF_ID = 10
 
-        fun launch(c: Context) {
+        fun launch(c: Context, slot: Int) {
             val open = Intent(c, PlayActivity::class.java)
+                .putExtra(PlayActivity.EXTRA_SLOT, slot)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             // ①「他のアプリの上に重ねて表示」が許可されていれば直接起動できる
             try {
