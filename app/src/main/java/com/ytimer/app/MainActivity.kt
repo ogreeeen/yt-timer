@@ -1,11 +1,9 @@
 package com.ytimer.app
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -13,11 +11,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
-import android.view.View
 import android.widget.Button
-import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -29,22 +24,14 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    /** 1枠ぶんの入力欄 */
-    private inner class SlotViews(val index: Int) {
-        lateinit var on: Switch
-        lateinit var url: EditText
-        lateinit var min: EditText
-        lateinit var width: EditText
-        lateinit var mode: Spinner
-    }
-
+    private lateinit var onSwitch: Switch
+    private lateinit var gasEdit: EditText
+    private lateinit var tokenEdit: EditText
     private lateinit var startEdit: EditText
     private lateinit var endEdit: EditText
-    private lateinit var enableSwitch: Switch
     private lateinit var statusText: TextView
+    private lateinit var listText: TextView
     private lateinit var permBox: LinearLayout
-    private val slotViews = mutableListOf<SlotViews>()
-    private val modeKeys = Prefs.MODE_NAMES.keys.toList()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -55,90 +42,70 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(40))
         }
 
-        enableSwitch = Switch(this).apply {
-            text = "タイマーを有効にする"
-            textSize = 18f
+        // オン／オフ：切り替えた瞬間に反映。オフにすると予約もすべて消える
+        onSwitch = Switch(this).apply {
+            text = "自動視聴"
+            textSize = 24f
             isChecked = Prefs.enabled(this@MainActivity)
-            setPadding(0, dp(4), 0, dp(8))
+            setOnCheckedChangeListener { _, on ->
+                if (on && !saveSettings()) { isChecked = false; return@setOnCheckedChangeListener }
+                Prefs.setEnabled(this@MainActivity, on)
+                if (on) Scheduler.scheduleNext(this@MainActivity) else Scheduler.cancel(this@MainActivity)
+                toast(if (on) "オンにしました" else "オフにしました。手動でオンにするまで再生しません")
+                refresh()
+            }
         }
-        root.addView(enableSwitch)
-
-        root.addView(label("再生する時間帯（時）"))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        startEdit = numEdit(Prefs.startHour(this))
-        endEdit = numEdit(Prefs.endHour(this))
-        row.addView(startEdit); row.addView(TextView(this).apply { text = " 時 〜 "; textSize = 16f })
-        row.addView(endEdit); row.addView(TextView(this).apply { text = " 時（この間の毎時に下の枠を再生）"; textSize = 14f })
-        root.addView(row)
-
-        for (i in 0 until Prefs.SLOTS) root.addView(slotCard(Prefs.slot(this, i)))
-
-        root.addView(Button(this).apply {
-            text = "保存して予約"
-            setOnClickListener { saveAndSchedule() }
-        })
-
-        statusText = TextView(this).apply { textSize = 15f; setPadding(0, dp(12), 0, dp(12)) }
+        root.addView(onSwitch)
+        statusText = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(8)) }
         root.addView(statusText)
 
-        root.addView(label("必要な許可（すべて「OK」にしてください）"))
+        root.addView(label("Apps ScriptのWebアプリURL"))
+        gasEdit = EditText(this).apply {
+            setText(Prefs.gasUrl(this@MainActivity)); textSize = 13f
+            hint = "https://script.google.com/macros/s/…/exec"
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+        }
+        root.addView(gasEdit)
+        root.addView(label("合言葉（Apps Scriptの TOKEN と同じ）"))
+        tokenEdit = EditText(this).apply { setText(Prefs.token(this@MainActivity)); textSize = 15f }
+        root.addView(tokenEdit)
+
+        root.addView(label("動かす時間帯（この間、10分に1回ランダムな時刻に1本開く）"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        startEdit = numEdit(Prefs.startHour(this)); endEdit = numEdit(Prefs.endHour(this))
+        row.addView(startEdit); row.addView(TextView(this).apply { text = " 時 〜 "; textSize = 16f })
+        row.addView(endEdit); row.addView(TextView(this).apply { text = " 時"; textSize = 16f })
+        root.addView(row)
+
+        root.addView(Button(this).apply {
+            text = "設定を保存"
+            setOnClickListener { if (saveSettings()) { Scheduler.scheduleNext(this@MainActivity); refresh(); toast("保存しました") } }
+        })
+        root.addView(Button(this).apply {
+            text = "シートを読み込んで確認"
+            setOnClickListener { if (saveSettings()) checkSheet() }
+        })
+        listText = TextView(this).apply { textSize = 13f; setPadding(0, dp(4), 0, dp(8)) }
+        root.addView(listText)
+        root.addView(Button(this).apply {
+            text = "今すぐ1本テスト再生（オフでも1回だけ）"
+            setOnClickListener {
+                if (!saveSettings()) return@setOnClickListener
+                startActivity(Intent(this@MainActivity, PlayActivity::class.java).putExtra(PlayActivity.EXTRA_MANUAL, true))
+            }
+        })
+
+        root.addView(label("必要な設定（赤いものを押して許可）"))
         permBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(permBox)
 
         setContentView(ScrollView(this).apply { addView(root) })
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-    }
-
-    private fun slotCard(s: Slot): View {
-        val v = SlotViews(s.index)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(10))
-            setBackgroundColor(Color.rgb(242, 244, 247))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
-        }
-        v.on = Switch(this).apply { text = "枠${s.index + 1}"; textSize = 18f; isChecked = s.enabled }
-        box.addView(v.on)
-        v.url = EditText(this).apply {
-            hint = "プレイリストURL または チャンネルURL（@名前/videos）"
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setText(s.url); textSize = 14f
-        }
-        box.addView(v.url)
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        v.min = numEdit(s.startMin); v.width = numEdit(s.width)
-        r.addView(TextView(this).apply { text = "毎時 "; textSize = 16f })
-        r.addView(v.min); r.addView(TextView(this).apply { text = " 分から "; textSize = 16f })
-        r.addView(v.width); r.addView(TextView(this).apply { text = " 分間のどこか"; textSize = 16f })
-        box.addView(r)
-        box.addView(TextView(this).apply { text = "最初に流す動画"; textSize = 13f; setTextColor(Color.DKGRAY) })
-        v.mode = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Prefs.MODE_NAMES.values.toList())
-            setSelection(maxOf(0, modeKeys.indexOf(s.mode)))
-        }
-        box.addView(v.mode)
-        box.addView(Button(this).apply {
-            text = "枠${s.index + 1}を今すぐテスト再生"
-            isAllCaps = false
-            setOnClickListener {
-                if (!readSlots()) return@setOnClickListener
-                startActivity(
-                    Intent(this@MainActivity, PlayActivity::class.java)
-                        .putExtra(PlayActivity.EXTRA_MANUAL, true)
-                        .putExtra(PlayActivity.EXTRA_SLOT, s.index)
-                )
-            }
-        })
-        slotViews.add(v)
-        return box
     }
 
     override fun onResume() {
         super.onResume()
-        Scheduler.scheduleNext(this)
+        onSwitch.isChecked = Prefs.enabled(this)
+        if (Prefs.enabled(this)) Scheduler.scheduleNext(this)
         refresh()
     }
 
@@ -147,43 +114,45 @@ class MainActivity : Activity() {
     }
 
     private fun numEdit(v: Int) = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_NUMBER
-        setText(v.toString())
-        minEms = 2
+        inputType = InputType.TYPE_CLASS_NUMBER; setText(v.toString()); minEms = 2
     }
 
-    /** 枠の入力を確認して保存する。問題があれば false */
-    private fun readSlots(): Boolean {
-        for (v in slotViews) {
-            val m = v.min.text.toString().toIntOrNull()
-            val w = v.width.text.toString().toIntOrNull()
-            val url = v.url.text.toString().trim()
-            if (m == null || m !in 0..59) { toast("枠${v.index + 1}: 開始の分は0〜59で入力してください"); return false }
-            if (w == null || w < 0 || m + w > 59) { toast("枠${v.index + 1}: 開始の分＋分間が59以内になるようにしてください"); return false }
-            if (v.on.isChecked && !Prefs.valid(url)) { toast("枠${v.index + 1}: URLを読み取れませんでした"); return false }
-            Prefs.saveSlot(this, Slot(v.index, v.on.isChecked, url, m, w, modeKeys[v.mode.selectedItemPosition]))
-        }
+    private fun saveSettings(): Boolean {
+        val s = startEdit.text.toString().toIntOrNull()
+        val e = endEdit.text.toString().toIntOrNull()
+        if (s == null || e == null || s !in 0..23 || e !in 0..23) { toast("時間帯は0〜23で入力してください"); return false }
+        val gas = gasEdit.text.toString().trim()
+        if (!gas.startsWith("https://script.google.com/")) { toast("Apps ScriptのWebアプリURLを入れてください"); return false }
+        Prefs.save(this, gas, tokenEdit.text.toString(), s, e)
         return true
     }
 
-    private fun saveAndSchedule() {
-        val s = startEdit.text.toString().toIntOrNull()
-        val e = endEdit.text.toString().toIntOrNull()
-        if (s == null || e == null || s !in 0..23 || e !in 0..23) {
-            toast("時間帯は0〜23で入力してください"); return
-        }
-        if (!readSlots()) return
-        Prefs.saveCommon(this, enableSwitch.isChecked, s, e)
-        Scheduler.scheduleNext(this)
-        refresh()
-        toast("保存しました")
+    /** シートの中身と、それぞれが今日の対象かどうかを表示 */
+    private fun checkSheet() {
+        listText.text = "読み込み中…"
+        Thread {
+            val text = try {
+                val l = Sheet.list(this)
+                if (l.rows.isEmpty()) "シートにURLがありません" else l.rows.joinToString("\n") {
+                    val st = when {
+                        it.videoId == null -> "×URLが動画ではない"
+                        it.target <= 0 -> "×目標が未記入"
+                        it.current >= it.target -> "済 目標達成"
+                        it.lastOpened == l.today || openedOn(it.url) == l.today -> "今日は済み"
+                        else -> "○対象"
+                    }
+                    "${it.row}行目 $st（${"%,d".format(it.current)} / ${"%,d".format(it.target)}）"
+                }
+            } catch (e: Exception) { "読み込み失敗：${e.message}" }
+            runOnUiThread { listText.text = text }
+        }.start()
     }
 
     private fun refresh() {
         val fmt = SimpleDateFormat("M/d HH:mm:ss", Locale.JAPAN)
-        val next = nextAt
         val sb = StringBuilder()
-        sb.append(if (next > 0) "次回の再生: ${fmt.format(Date(next))}（枠${nextSlot + 1}）" else "次回の再生: 予約なし")
+        sb.append(if (!Prefs.enabled(this)) "オフ（手動でオンにするまで再生しません）"
+                  else if (nextAt > 0) "オン　次回: ${fmt.format(Date(nextAt))}" else "オン　次回: 予約なし（時間帯・URLを確認）")
         if (lastResult.isNotEmpty()) sb.append("\n前回: $lastResult")
         statusText.text = sb.toString()
 

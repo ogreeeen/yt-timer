@@ -34,6 +34,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: プレイリストタイマー 最新版
+          name: 自動視聴タイマー 最新版
           files: yt-timer.apk
           make_latest: true

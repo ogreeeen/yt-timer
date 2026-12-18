@@ -1,0 +1,53 @@
+/**
+ * 自動視聴タイマー用：スプレッドシートの「自動視聴」シートを読み書きするWebアプリ
+ * 1行目は見出し。A=URL / B=目標視聴回数 / C=現状の視聴回数 / D=最後に開いた日 / E=視聴回数の更新日時 / F=メモ
+ */
+const SHEET_NAME = '自動視聴';
+const TOKEN = 'ここに合言葉を入れる';   // アプリの「合言葉」と同じ文字にする
+
+function doGet(e) {
+  const p = e.parameter || {};
+  if (p.token !== TOKEN) return json({ ok: false, error: '合言葉が違います' });
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_NAME);
+  if (!sh) return json({ ok: false, error: 'シート「' + SHEET_NAME + '」がありません' });
+  const tz = 'Asia/Tokyo';
+  const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const fmtDay = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v || '').trim();
+
+  if (p.action === 'opened' || p.action === 'count') {
+    const row = findRow(sh, Number(p.row), String(p.url || ''));
+    if (!row) return json({ ok: false, error: 'URLの行が見つかりません' });
+    if (p.action === 'opened') {
+      sh.getRange(row, 4).setNumberFormat('@').setValue(today);
+    } else {
+      sh.getRange(row, 3).setValue(Number(p.count));
+      sh.getRange(row, 5).setValue(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'));
+    }
+    return json({ ok: true, row: row });
+  }
+
+  const last = sh.getLastRow();
+  const rows = [];
+  if (last >= 2) {
+    sh.getRange(2, 1, last - 1, 4).getValues().forEach((r, i) => {
+      const url = String(r[0] || '').trim();
+      if (!url) return;
+      rows.push({ row: i + 2, url: url, target: Number(r[1]) || 0, current: Number(r[2]) || 0, lastOpened: fmtDay(r[3]) });
+    });
+  }
+  return json({ ok: true, today: today, rows: rows });
+}
+
+/** 行番号のURLが変わっていたら、URLで探し直す（行の並べ替え対策） */
+function findRow(sh, row, url) {
+  if (row >= 2 && String(sh.getRange(row, 1).getValue()).trim() === url) return row;
+  const last = sh.getLastRow();
+  if (last < 2) return 0;
+  const urls = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (let i = 0; i < urls.length; i++) if (String(urls[i][0]).trim() === url) return i + 2;
+  return 0;
+}
+
+function json(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}

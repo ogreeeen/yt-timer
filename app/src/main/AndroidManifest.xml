@@ -17,7 +17,7 @@
     </queries>
 
     <application
-        android:label="プレイリストタイマー"
+        android:label="自動視聴タイマー"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
         android:theme="@android:style/Theme.Material.Light"
@@ -33,7 +33,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 時刻になったら起動し、1曲目を取得してYouTubeを開く画面 -->
+        <!-- 時刻になったら起動し、シートから1本選んでYouTubeを開く画面 -->
         <activity
             android:name=".PlayActivity"
             android:exported="false"
