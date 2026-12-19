@@ -1,7 +1,7 @@
 /**
  * 自動視聴タイマー用：スプレッドシートの「自動視聴」シートを読み書きするWebアプリ
  * ※既存のスクリプトとぶつからないよう、新しい単独のApps Scriptプロジェクト（script.google.com）に貼って使う
- * 1行目は見出し。A=URL / B=目標視聴回数 / C=現状の視聴回数 / D=最後に開いた日 / E=視聴回数の更新日時 / F=メモ
+ * 1行目は見出し。A=URL / B=目標視聴回数 / C=現状の視聴回数 / D=最後に開いた日 / E=視聴回数の更新日時 / F=タイトル（自動）
  */
 const SPREADSHEET_ID = '1y4F3qjnNVk3sIoQjb4qOduja5Mn2TGAWVmpLH1UdIz0';
 const SHEET_NAME = '自動視聴';
@@ -24,6 +24,8 @@ function doGet(e) {
     } else {
       sh.getRange(row, 3).setValue(Number(p.count));
       sh.getRange(row, 5).setValue(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'));
+      // タイトルは初回だけ（空欄のときに）書き込む
+      if (p.title && !String(sh.getRange(row, 6).getValue()).trim()) sh.getRange(row, 6).setValue(p.title);
     }
     return avJson({ ok: true, row: row });
   }

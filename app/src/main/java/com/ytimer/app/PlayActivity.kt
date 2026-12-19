@@ -49,9 +49,10 @@ class PlayActivity : Activity() {
         val notes = mutableListOf<String>()
         // ① 前回開いた動画の視聴回数をシートに書き戻す
         lastOpened.split("\t").takeIf { it.size == 3 }?.let { (row, url, vid) ->
-            val n = Net.viewCount(vid)
+            val info = Net.videoInfo(vid)
+            val n = info.count
             if (n != null) {
-                try { Sheet.setCount(this, row.toInt(), url, n); notes.add("前回分を更新 ${"%,d".format(n)}回") }
+                try { Sheet.setCount(this, row.toInt(), url, n, info.title); notes.add("前回分を更新 ${"%,d".format(n)}回") }
                 catch (e: Exception) { notes.add("前回分の更新に失敗") }
             }
             lastOpened = ""

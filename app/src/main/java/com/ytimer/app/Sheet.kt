@@ -38,8 +38,10 @@ object Sheet {
     }
 
     fun markOpened(c: Context, r: Row) { call(c, mapOf("action" to "opened", "row" to r.row.toString(), "url" to r.url)) }
-    fun setCount(c: Context, row: Int, url: String, count: Long) {
-        call(c, mapOf("action" to "count", "row" to row.toString(), "url" to url, "count" to count.toString()))
+    fun setCount(c: Context, row: Int, url: String, count: Long, title: String? = null) {
+        val p = mutableMapOf("action" to "count", "row" to row.toString(), "url" to url, "count" to count.toString())
+        if (!title.isNullOrBlank()) p["title"] = title
+        call(c, p)
     }
 }
 
@@ -68,12 +70,20 @@ object Net {
         return -2 to null
     }
 
-    /** YouTubeの動画ページから、今の視聴回数を取る */
-    fun viewCount(videoId: String): Long? {
+    data class Info(val count: Long?, val title: String?)
+
+    /** YouTubeの動画ページから、今の視聴回数とタイトルを取る */
+    fun videoInfo(videoId: String): Info {
         val (_, page) = get("https://www.youtube.com/watch?v=$videoId")
-        if (page == null) return null
-        Regex("\"videoDetails\":\\{.*?\"viewCount\":\"(\\d+)\"").find(page)?.let { return it.groupValues[1].toLong() }
-        Regex("\"viewCount\":\"(\\d+)\"").find(page)?.let { return it.groupValues[1].toLong() }
-        return null
+        if (page == null) return Info(null, null)
+        val count = (Regex("\"videoDetails\":\\{.*?\"viewCount\":\"(\\d+)\"").find(page)
+            ?: Regex("\"viewCount\":\"(\\d+)\"").find(page))?.groupValues?.get(1)?.toLongOrNull()
+        var title: String? = Regex("\"videoDetails\":\\{.*?\"title\":\"((?:[^\"\\\\]|\\\\.)*)\"").find(page)?.groupValues?.get(1)?.let {
+            try { org.json.JSONObject("{\"t\":\"$it\"}").getString("t") } catch (e: Exception) { null }
+        }
+        if (title.isNullOrBlank()) title = Regex("<meta name=\"title\" content=\"([^\"]*)\"").find(page)?.groupValues?.get(1)
+            ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#39;", "'")?.replace("&lt;", "<")?.replace("&gt;", ">")
+        return Info(count, title)
     }
+    fun viewCount(videoId: String): Long? = videoInfo(videoId).count
 }
