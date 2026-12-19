@@ -5,6 +5,7 @@
  */
 const SPREADSHEET_ID = '1y4F3qjnNVk3sIoQjb4qOduja5Mn2TGAWVmpLH1UdIz0';
 const SHEET_NAME = '自動視聴';
+const SORT_DESC = true;   // 目標視聴回数の多い順（false で少ない順）
 const TOKEN = 'ここに合言葉を入れる';   // アプリの「合言葉」と同じ文字にする
 
 function doGet(e) {
@@ -54,4 +55,26 @@ function avFindRow(sh, row, url) {
 
 function avJson(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** 目標視聴回数の順に並べ替える */
+function avSort() {
+  const sh = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+  const last = sh.getLastRow();
+  if (last > 2) sh.getRange(2, 1, last - 1, 6).sort({ column: 2, ascending: !SORT_DESC });
+}
+
+/** シートを編集したら並べ替え（URLと目標の両方が入った行だけ。入力途中で行が動かないように） */
+function avOnEdit(e) {
+  const r = e && e.range;
+  if (!r || r.getSheet().getName() !== SHEET_NAME || r.getRow() < 2) return;
+  const v = r.getSheet().getRange(r.getRow(), 1, 1, 2).getValues()[0];
+  if (String(v[0]).trim() && v[1] !== '') avSort();
+}
+
+/** 最初に1回だけ実行：編集時の自動並べ替えを有効にする */
+function setupTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'avOnEdit').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('avOnEdit').forSpreadsheet(SPREADSHEET_ID).onEdit().create();
+  avSort();
 }
